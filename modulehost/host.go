@@ -2,80 +2,124 @@ package modulehost
 
 import (
 	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
 
+	monitoringsdk "github.com/domainry/domainry-monitoring-sdk"
 	"github.com/domainry/domainry-monitoring-sdk/contract"
 )
 
-// Host exposes owner-produced observations to an in-process Monitoring Module.
-// Monitoring aggregates these facts but never reaches into Runtime stores.
+// Provider is implemented by every Runtime or Domainry module that owns
+// operational facts. Monitoring collects those facts without reaching into an
+// owner's database, scheduler, queue, or private implementation.
+type Provider interface {
+	Descriptor() contract.OwnerDescriptor
+	Observe(context.Context) (contract.OwnerObservation, error)
+}
+
+// Host is the complete target-side provider registry. Runtime owns the
+// registry; the Monitoring SDK owns deterministic collection and isolation.
 type Host interface {
-	Identity() Identity
-	Storage() Storage
-	Migration() Migration
-	Scheduler() Component
-	Lifecycle() Component
-	Metrics() Metrics
+	Identity() contract.Identity
+	Providers() []Provider
 }
 
-type Identity = contract.Identity
-
-type Storage interface {
-	Status(context.Context) (map[string]any, error)
-	Readiness(context.Context) error
+// CollectSnapshot collects one target snapshot using the current UTC clock.
+func CollectSnapshot(ctx context.Context, runtimeID string, host Host) (contract.ObservationEnvelope, error) {
+	return CollectSnapshotAt(ctx, runtimeID, host, time.Now().UTC())
 }
 
-type Migration interface {
-	Status(context.Context) (Status, error)
-	Readiness(context.Context) error
-	Telemetry(context.Context) (pending int, current bool, err error)
-}
-
-type Status struct {
-	Current bool
-	Payload any
-}
-
-type Component interface {
-	Observe(context.Context) (map[string]any, error)
-}
-
-// Metrics returns owner-shaped metric sections. Owners retain metric meaning;
-// Monitoring owns consistent collection, error isolation, and aggregation.
-type Metrics interface {
-	Observe(context.Context) (map[string]any, map[string]string)
-}
-
-func CollectHealth(ctx context.Context, runtimeID string, host Host) contract.HealthRequest {
-	storage, storageErr := host.Storage().Status(ctx)
-	migration, migrationErr := host.Migration().Status(ctx)
-	scheduler, schedulerErr := host.Scheduler().Observe(ctx)
-	lifecycle, lifecycleErr := host.Lifecycle().Observe(ctx)
-	return contract.HealthRequest{
-		RuntimeID: runtimeID, Identity: host.Identity(),
-		Storage:   component(storage, storageErr),
-		Migration: contract.MigrationObservation{Current: migration.Current, Payload: migration.Payload, Error: errorText(migrationErr)},
-		Scheduler: component(scheduler, schedulerErr), Lifecycle: component(lifecycle, lifecycleErr),
+// CollectSnapshotAt is the deterministic collector used by target handlers
+// and tests. A broken owner becomes unknown; it cannot erase healthy owners.
+func CollectSnapshotAt(ctx context.Context, runtimeID string, host Host, observedAt time.Time) (contract.ObservationEnvelope, error) {
+	if err := (monitoringsdk.ApplicationRef{RuntimeID: runtimeID}).Validate(); err != nil {
+		return contract.ObservationEnvelope{}, err
 	}
+	if host == nil {
+		return contract.ObservationEnvelope{}, fmt.Errorf("Monitoring host is required")
+	}
+	identity := host.Identity()
+	if err := identity.Validate(); err != nil {
+		return contract.ObservationEnvelope{}, err
+	}
+	if observedAt.IsZero() {
+		return contract.ObservationEnvelope{}, fmt.Errorf("Monitoring observed_at is required")
+	}
+	observedAt = observedAt.UTC()
+
+	type registeredProvider struct {
+		descriptor contract.OwnerDescriptor
+		provider   Provider
+	}
+	providers := host.Providers()
+	registered := make([]registeredProvider, 0, len(providers))
+	owners := make(map[string]struct{}, len(providers))
+	for _, provider := range providers {
+		if provider == nil {
+			return contract.ObservationEnvelope{}, fmt.Errorf("Monitoring provider is required")
+		}
+		descriptor := provider.Descriptor()
+		if err := descriptor.Validate(); err != nil {
+			return contract.ObservationEnvelope{}, fmt.Errorf("Monitoring provider descriptor: %w", err)
+		}
+		if _, duplicated := owners[descriptor.Owner]; duplicated {
+			return contract.ObservationEnvelope{}, fmt.Errorf("Monitoring owner %q is duplicated", descriptor.Owner)
+		}
+		owners[descriptor.Owner] = struct{}{}
+		registered = append(registered, registeredProvider{descriptor: descriptor, provider: provider})
+	}
+	slices.SortFunc(registered, func(left, right registeredProvider) int {
+		return strings.Compare(left.descriptor.Owner, right.descriptor.Owner)
+	})
+
+	envelope := contract.ObservationEnvelope{
+		ContractVersion: contract.Version,
+		ObservedAt:      observedAt,
+		RuntimeID:       runtimeID,
+		Identity:        identity,
+		Owners:          make([]contract.OwnerObservation, 0, len(registered)),
+		Errors:          make([]contract.CollectionError, 0),
+	}
+	for _, registeredProvider := range registered {
+		observation, code := observe(ctx, registeredProvider.provider, registeredProvider.descriptor, observedAt)
+		if err := ctx.Err(); err != nil {
+			return contract.ObservationEnvelope{}, err
+		}
+		if code != "" {
+			envelope.Errors = append(envelope.Errors, contract.CollectionError{Owner: registeredProvider.descriptor.Owner, Code: code})
+		}
+		envelope.Owners = append(envelope.Owners, observation)
+	}
+	if err := envelope.Validate(); err != nil {
+		return contract.ObservationEnvelope{}, fmt.Errorf("validate Monitoring snapshot: %w", err)
+	}
+	return envelope, nil
 }
 
-func CollectMetrics(ctx context.Context, runtimeID string, host Host) contract.MetricsRequest {
-	sections, errorsByOwner := host.Metrics().Observe(ctx)
-	if sections == nil {
-		sections = map[string]any{}
+func observe(ctx context.Context, provider Provider, descriptor contract.OwnerDescriptor, observedAt time.Time) (observation contract.OwnerObservation, code string) {
+	defer func() {
+		if recover() != nil {
+			observation = unknownObservation(descriptor, observedAt)
+			code = "owner_observation_panic"
+		}
+	}()
+
+	observed, err := provider.Observe(ctx)
+	if err != nil {
+		return unknownObservation(descriptor, observedAt), "owner_observation_failed"
 	}
-	return contract.MetricsRequest{RuntimeID: runtimeID, Identity: host.Identity(), Sections: sections, Errors: errorsByOwner}
+	observed = observed.Normalize()
+	if observed.Descriptor.Owner != descriptor.Owner || observed.Descriptor.SchemaHash != descriptor.SchemaHash {
+		return unknownObservation(descriptor, observedAt), "owner_descriptor_mismatch"
+	}
+	if err := observed.Validate(); err != nil {
+		return unknownObservation(descriptor, observedAt), "owner_observation_invalid"
+	}
+	return observed, ""
 }
 
-func component(payload map[string]any, err error) contract.ComponentObservation {
-	if payload == nil {
-		payload = map[string]any{}
-	}
-	return contract.ComponentObservation{Payload: payload, Error: errorText(err)}
-}
-
-func errorText(err error) string {
-	if err == nil {
-		return ""
-	}
-	return err.Error()
+func unknownObservation(descriptor contract.OwnerDescriptor, observedAt time.Time) contract.OwnerObservation {
+	return contract.OwnerObservation{Descriptor: descriptor, ObservedAt: observedAt, Status: contract.OwnerStatusUnknown}
 }

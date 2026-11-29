@@ -4,7 +4,10 @@ package monitoringsdk
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
+
+	"github.com/domainry/domainry-monitoring-sdk/contract"
 )
 
 type DeploymentMode string
@@ -12,7 +15,8 @@ type DeploymentMode string
 const (
 	DeploymentModeModule DeploymentMode = "module"
 	DeploymentModeSaaS   DeploymentMode = "saas"
-	ProtocolVersionV1                   = "domainry-monitoring-protocol-v1"
+	ProtocolVersionV2                   = "domainry-monitoring-protocol-v2"
+	CapabilitySnapshot                  = "snapshot"
 )
 
 type ApplicationRef struct {
@@ -20,7 +24,7 @@ type ApplicationRef struct {
 }
 
 func (r ApplicationRef) Validate() error {
-	if strings.TrimSpace(r.RuntimeID) == "" {
+	if !stableIdentity(r.RuntimeID) {
 		return fmt.Errorf("monitoring runtime identity is required")
 	}
 	return nil
@@ -33,11 +37,19 @@ type Descriptor struct {
 }
 
 func (d Descriptor) Validate() error {
-	if d.ProtocolVersion != ProtocolVersionV1 {
+	if d.ProtocolVersion != ProtocolVersionV2 {
 		return fmt.Errorf("unsupported Monitoring protocol %q", d.ProtocolVersion)
 	}
 	if d.Mode != DeploymentModeModule && d.Mode != DeploymentModeSaaS {
 		return fmt.Errorf("invalid Monitoring deployment mode %q", d.Mode)
+	}
+	if !slices.IsSorted(d.Capabilities) || !slices.Contains(d.Capabilities, CapabilitySnapshot) {
+		return fmt.Errorf("Monitoring capabilities must be sorted and include %q", CapabilitySnapshot)
+	}
+	for index, capability := range d.Capabilities {
+		if !stableIdentity(capability) || (index > 0 && capability == d.Capabilities[index-1]) {
+			return fmt.Errorf("invalid or duplicated Monitoring capability %q", capability)
+		}
 	}
 	return nil
 }
@@ -46,14 +58,25 @@ type Factory interface {
 	Open(context.Context, ApplicationRef) (Binding, error)
 }
 
-// Binding is the sole Runtime-facing monitoring capability. Implementations
-// may run in-process or remotely without changing Runtime transports.
+// Binding exposes a typed, owner-produced snapshot. Monitoring backends pull
+// this snapshot through a protected target endpoint; business processes never
+// push arbitrary metric maps to the Monitoring service.
 type Binding interface {
 	Descriptor() Descriptor
-	Health(context.Context) map[string]any
-	Metrics(context.Context) map[string]any
-	StorageReadiness(context.Context) error
-	MigrationReadiness(context.Context) error
-	MigrationTelemetry(context.Context) (pending int, current bool, err error)
+	Snapshot(context.Context) (contract.ObservationEnvelope, error)
 	Close(context.Context) error
+}
+
+func stableIdentity(value string) bool {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return false
+	}
+	for _, current := range value {
+		if (current >= 'a' && current <= 'z') || (current >= '0' && current <= '9') || current == '_' || current == '-' || current == '.' {
+			continue
+		}
+		return false
+	}
+	return value[0] >= 'a' && value[0] <= 'z'
 }

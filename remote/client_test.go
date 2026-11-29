@@ -1,0 +1,125 @@
+package remote
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/domainry/domainry-foundation/requestcontext"
+	"github.com/domainry/domainry-foundation/telemetry"
+	monitoringsdk "github.com/domainry/domainry-monitoring-sdk"
+	"github.com/domainry/domainry-monitoring-sdk/contract"
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	apitrace "go.opentelemetry.io/otel/trace"
+)
+
+func TestClientPullsDescriptorAndSnapshotWithOneTraceIdentity(t *testing.T) {
+	provider := sdktrace.NewTracerProvider()
+	previousProvider := otel.GetTracerProvider()
+	otel.SetTracerProvider(provider)
+	t.Cleanup(func() {
+		_ = provider.Shutdown(context.Background())
+		otel.SetTracerProvider(previousProvider)
+	})
+
+	type observedRequest struct{ path, authorization, traceparent, correlationID, requestID string }
+	observed := make(chan observedRequest, 2)
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		observed <- observedRequest{
+			path: request.URL.Path, authorization: request.Header.Get("Authorization"), traceparent: request.Header.Get("traceparent"),
+			correlationID: request.Header.Get("X-Correlation-ID"), requestID: request.Header.Get(telemetry.RequestIDHeader),
+		}
+		response.Header().Set("Content-Type", "application/json")
+		switch request.URL.Path {
+		case DescriptorPath:
+			_ = json.NewEncoder(response).Encode(monitoringsdk.Descriptor{ProtocolVersion: monitoringsdk.ProtocolVersionV2, Mode: monitoringsdk.DeploymentModeSaaS, Capabilities: []string{monitoringsdk.CapabilitySnapshot}})
+		case SnapshotPath:
+			_ = json.NewEncoder(response).Encode(contract.ObservationEnvelope{ContractVersion: contract.Version, ObservedAt: now, RuntimeID: "runtime-1", Identity: contract.Identity{ServiceName: "domainry-runtime"}, Owners: []contract.OwnerObservation{}, Errors: []contract.CollectionError{}})
+		default:
+			response.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	client, err := NewClient(Config{Endpoint: server.URL, Token: "secret", Client: server.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	traceID, _ := apitrace.TraceIDFromHex("4bf92f3577b34da6a3ce929d0e0e4736")
+	spanID, _ := apitrace.SpanIDFromHex("00f067aa0ba902b7")
+	ctx := apitrace.ContextWithSpanContext(t.Context(), apitrace.NewSpanContext(apitrace.SpanContextConfig{TraceID: traceID, SpanID: spanID, TraceFlags: apitrace.FlagsSampled}))
+	ctx = requestcontext.WithRequestID(ctx, "runtime-request")
+	if _, err := client.Descriptor(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Snapshot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		request := <-observed
+		if request.authorization != "Bearer secret" || (request.path != DescriptorPath && request.path != SnapshotPath) {
+			t.Fatalf("request=%#v", request)
+		}
+		if len(request.traceparent) != 55 || request.traceparent[3:35] != traceID.String() {
+			t.Fatalf("traceparent=%q", request.traceparent)
+		}
+		if request.correlationID != "" || request.requestID != traceID.String() {
+			t.Fatalf("correlation=%q request_id=%q", request.correlationID, request.requestID)
+		}
+	}
+}
+
+func TestClientRejectsHTTPFailureWithoutCopyingResponseBody(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
+		response.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = response.Write([]byte("secret-provider-body"))
+	}))
+	t.Cleanup(server.Close)
+	client, err := NewClient(Config{Endpoint: server.URL, Token: "secret", Client: server.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = client.Descriptor(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "status 503") || strings.Contains(err.Error(), "secret-provider-body") {
+		t.Fatalf("error=%v", err)
+	}
+}
+
+func TestClientRejectsOversizedOrUnknownJSON(t *testing.T) {
+	for name, payload := range map[string]string{
+		"oversized": strings.Repeat("x", 65),
+		"unknown":   `{"protocol_version":"domainry-monitoring-protocol-v2","mode":"saas","capabilities":["snapshot"],"secret":"not-accepted"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
+				_, _ = response.Write([]byte(payload))
+			}))
+			t.Cleanup(server.Close)
+			limit := int64(1024)
+			if name == "oversized" {
+				limit = 64
+			}
+			client, err := NewClient(Config{Endpoint: server.URL, Token: "secret", Client: server.Client(), MaxResponseBytes: limit})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := client.Descriptor(t.Context()); err == nil {
+				t.Fatal("invalid response accepted")
+			}
+		})
+	}
+}
+
+func TestClientConfigurationRequiresProtectedHTTPSTarget(t *testing.T) {
+	for _, config := range []Config{{Endpoint: "http://runtime.local"}, {Endpoint: "file:///tmp/runtime", Token: "secret"}, {Endpoint: "http://user:pass@runtime.local", Token: "secret"}} {
+		if _, err := NewClient(config); err == nil {
+			t.Fatalf("invalid config accepted: %#v", config)
+		}
+	}
+}

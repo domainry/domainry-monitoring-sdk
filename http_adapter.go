@@ -2,8 +2,8 @@ package monitoringsdk
 
 import actioncontract "github.com/domainry/domainry-foundation/action"
 
-const MonitoringHTTPAdapterContractVersion = "domainry-monitoring-http-adapter-v1"
-const ActionMonitoringMetricsRead = "monitoring.metrics.read"
+const MonitoringHTTPAdapterContractVersion = "domainry-monitoring-http-adapter-v2"
+const ActionMonitoringSnapshotRead = "monitoring.snapshot.read"
 
 type HTTPRouteContract struct {
 	Action actioncontract.ActionDefinition `json:"action"`
@@ -31,20 +31,20 @@ func MonitoringHTTPAdapterContract() HTTPAdapterContract {
 	return HTTPAdapterContract{
 		ContractVersion: MonitoringHTTPAdapterContractVersion,
 		Owner:           "monitoring",
-		Name:            "operations_metrics",
+		Name:            "operations_snapshot",
 		Routes: []HTTPRouteContract{{
 			Action: actioncontract.ActionDefinition{
-				Key: ActionMonitoringMetricsRead, Owner: "module:monitoring", SourceKind: "module_http", CapabilityKey: "monitoring.metrics", CapabilityLabel: "Monitoring metrics",
-				OperationKey: "read", OperationLabel: "Read monitoring metrics", Label: "Read monitoring metrics", Exposures: []actioncontract.Exposure{actioncontract.ExposureOps},
+				Key: ActionMonitoringSnapshotRead, Owner: "module:monitoring", SourceKind: "module_http", CapabilityKey: "monitoring.snapshot", CapabilityLabel: "Monitoring snapshot",
+				OperationKey: "read", OperationLabel: "Read monitoring snapshot", Label: "Read monitoring snapshot", Exposures: []actioncontract.Exposure{actioncontract.ExposureOps},
 				Authorization: actioncontract.Authorization{Strategy: actioncontract.AuthorizationAuthenticated},
-				HTTP:          &actioncontract.HTTPBinding{Method: "GET", RouteTemplate: "/monitoring/metrics"},
+				HTTP:          &actioncontract.HTTPBinding{Method: "GET", RouteTemplate: "/monitoring/v2/snapshot"},
 				Permission: &actioncontract.PermissionDefinition{
-					Key: ActionMonitoringMetricsRead, Owner: "module:monitoring", ModuleKey: "monitoring", GroupKey: "monitoring.metrics",
-					ResourceKey: "monitoring.metrics", OperationKey: "read", Label: "Read monitoring metrics", Category: "Monitoring",
+					Key: ActionMonitoringSnapshotRead, Owner: "module:monitoring", ModuleKey: "monitoring", GroupKey: "monitoring.snapshot",
+					ResourceKey: "monitoring.snapshot", OperationKey: "read", Label: "Read monitoring snapshot", Category: "Monitoring",
 					GrantMode: actioncontract.PermissionGrantInternal, ScopeKind: actioncontract.PermissionScopeNone, DefaultLocale: "en",
 					I18n: actioncontract.PermissionLocalizedText{
-						"en":    {ModuleLabel: "Monitoring", GroupLabel: "Runtime metrics", ResourceLabel: "Monitoring metrics", OperationLabel: "View", Label: "View monitoring metrics", Description: "Allows viewing Runtime health and performance metrics."},
-						"zh-CN": {ModuleLabel: "监控", GroupLabel: "运行指标", ResourceLabel: "监控指标", OperationLabel: "查看", Label: "查看监控指标", Description: "允许查看 Runtime 的健康状态与性能指标。"},
+						"en":    {ModuleLabel: "Monitoring", GroupLabel: "Runtime observations", ResourceLabel: "Monitoring snapshot", OperationLabel: "View", Label: "View monitoring snapshot", Description: "Allows viewing typed Runtime and Module observations."},
+						"zh-CN": {ModuleLabel: "监控", GroupLabel: "运行观测", ResourceLabel: "监控快照", OperationLabel: "查看", Label: "查看监控快照", Description: "允许查看 Runtime 与 Module 的类型化观测快照。"},
 					},
 					LifecycleStatus: actioncontract.LifecycleActive,
 				},
