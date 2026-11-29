@@ -13,10 +13,12 @@ import (
 type DeploymentMode string
 
 const (
-	DeploymentModeModule DeploymentMode = "module"
-	DeploymentModeSaaS   DeploymentMode = "saas"
-	ProtocolVersionV2                   = "domainry-monitoring-protocol-v2"
-	CapabilitySnapshot                  = "snapshot"
+	DeploymentModeModule   DeploymentMode = "module"
+	DeploymentModeSaaS     DeploymentMode = "saas"
+	ProtocolVersionV2                     = "domainry-monitoring-protocol-v2"
+	CapabilitySnapshot                    = "snapshot"
+	InternalDescriptorPath                = "/internal/monitoring/v2/descriptor"
+	InternalSnapshotPath                  = "/internal/monitoring/v2/snapshot"
 )
 
 type ApplicationRef struct {

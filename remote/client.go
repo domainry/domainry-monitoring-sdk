@@ -20,8 +20,8 @@ import (
 )
 
 const (
-	DescriptorPath          = "/internal/monitoring/v2/descriptor"
-	SnapshotPath            = "/internal/monitoring/v2/snapshot"
+	DescriptorPath          = monitoringsdk.InternalDescriptorPath
+	SnapshotPath            = monitoringsdk.InternalSnapshotPath
 	defaultTimeout          = 10 * time.Second
 	defaultMaxResponseBytes = int64(2 << 20)
 )
