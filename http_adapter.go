@@ -4,6 +4,7 @@ import actioncontract "github.com/domainry/domainry-foundation/action"
 
 const MonitoringHTTPAdapterContractVersion = "domainry-monitoring-http-adapter-v2"
 const ActionMonitoringSnapshotRead = "monitoring.snapshot.read"
+const ActionMonitoringTraceDetailRead = "monitoring.trace_detail.read"
 
 type HTTPRouteContract struct {
 	Action actioncontract.ActionDefinition `json:"action"`
@@ -31,7 +32,7 @@ func MonitoringHTTPAdapterContract() HTTPAdapterContract {
 	return HTTPAdapterContract{
 		ContractVersion: MonitoringHTTPAdapterContractVersion,
 		Owner:           "monitoring",
-		Name:            "operations_snapshot",
+		Name:            "operations_monitoring",
 		Routes: []HTTPRouteContract{{
 			Action: actioncontract.ActionDefinition{
 				Key: ActionMonitoringSnapshotRead, Owner: "module:monitoring", SourceKind: "module_http", CapabilityKey: "monitoring.snapshot", CapabilityLabel: "Monitoring snapshot",
@@ -49,6 +50,24 @@ func MonitoringHTTPAdapterContract() HTTPAdapterContract {
 					LifecycleStatus: actioncontract.LifecycleActive,
 				},
 				EffectClass: actioncontract.EffectRead, RiskLevel: actioncontract.RiskLow, IdempotencyDecision: "not_applicable", AuditClass: "monitoring_owner_read", LifecycleStatus: actioncontract.LifecycleActive,
+			},
+		}, {
+			Action: actioncontract.ActionDefinition{
+				Key: ActionMonitoringTraceDetailRead, Owner: "module:monitoring", SourceKind: "module_http", CapabilityKey: "monitoring.trace_detail", CapabilityLabel: "Monitoring trace detail",
+				OperationKey: "read", OperationLabel: "Read sensitive trace detail", Label: "Read sensitive trace detail", Exposures: []actioncontract.Exposure{actioncontract.ExposureOps},
+				Authorization: actioncontract.Authorization{Strategy: actioncontract.AuthorizationAuthenticated},
+				HTTP:          &actioncontract.HTTPBinding{Method: "POST", RouteTemplate: "/monitoring/v2/trace-details/resolve"},
+				Permission: &actioncontract.PermissionDefinition{
+					Key: ActionMonitoringTraceDetailRead, Owner: "module:monitoring", ModuleKey: "monitoring", GroupKey: "monitoring.trace_detail",
+					ResourceKey: "monitoring.trace_detail", OperationKey: "read", Label: "Read sensitive trace detail", Category: "Monitoring",
+					GrantMode: actioncontract.PermissionGrantInternal, ScopeKind: actioncontract.PermissionScopeNone, DefaultLocale: "en",
+					I18n: actioncontract.PermissionLocalizedText{
+						"en":    {ModuleLabel: "Monitoring", GroupLabel: "Trace details", ResourceLabel: "Sensitive trace detail", OperationLabel: "View", Label: "View sensitive trace detail", Description: "Allows resolving Owner-authorized, redacted trace input and output. Every successful view is audited."},
+						"zh-CN": {ModuleLabel: "监控", GroupLabel: "链路详情", ResourceLabel: "敏感链路详情", OperationLabel: "查看", Label: "查看敏感链路详情", Description: "允许解析 Owner 鉴权并脱敏后的链路输入输出；每次成功查看都会写入审计。"},
+					},
+					LifecycleStatus: actioncontract.LifecycleActive,
+				},
+				EffectClass: actioncontract.EffectRead, RiskLevel: actioncontract.RiskHigh, IdempotencyDecision: "not_applicable", AuditClass: "monitoring_sensitive_detail_read", AuditEvent: "monitoring.trace_detail.viewed", LifecycleStatus: actioncontract.LifecycleActive,
 			},
 		}},
 	}

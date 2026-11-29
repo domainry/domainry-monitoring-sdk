@@ -17,6 +17,7 @@ const (
 	DeploymentModeSaaS     DeploymentMode = "saas"
 	ProtocolVersionV2                     = "domainry-monitoring-protocol-v2"
 	CapabilitySnapshot                    = "snapshot"
+	CapabilityTraceDetail                 = "trace_detail"
 	InternalDescriptorPath                = "/internal/monitoring/v2/descriptor"
 	InternalSnapshotPath                  = "/internal/monitoring/v2/snapshot"
 )
@@ -66,6 +67,7 @@ type Factory interface {
 type Binding interface {
 	Descriptor() Descriptor
 	Snapshot(context.Context) (contract.ObservationEnvelope, error)
+	ResolveTraceDetail(context.Context, contract.TraceDetailRequest, contract.TraceDetailPrincipal) (contract.TraceDetail, error)
 	Close(context.Context) error
 }
 

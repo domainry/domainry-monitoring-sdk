@@ -19,11 +19,26 @@ type Provider interface {
 	Observe(context.Context) (contract.OwnerObservation, error)
 }
 
+// TraceDetailResolver is an optional source-owned port implemented only by an
+// Owner that can map a safe span selector back to its authoritative state.
+// It must enforce the supplied workspace boundary and return redacted,
+// bounded content. Monitoring never reads an Owner's private store directly.
+type TraceDetailResolver interface {
+	ResolveTraceDetail(context.Context, contract.TraceDetailRequest, contract.TraceDetailPrincipal) (contract.TraceDetail, error)
+}
+
 // Host is the complete target-side provider registry. Runtime owns the
 // registry; the Monitoring SDK owns deterministic collection and isolation.
 type Host interface {
 	Identity() contract.Identity
 	Providers() []Provider
+}
+
+// TraceDetailHost is required by a Monitoring module that exposes the
+// sensitive detail route. Keeping it separate from Host prevents the public
+// metrics target from acquiring a sensitive-content capability.
+type TraceDetailHost interface {
+	ResolveTraceDetail(context.Context, contract.TraceDetailRequest, contract.TraceDetailPrincipal) (contract.TraceDetail, error)
 }
 
 // CollectSnapshot collects one target snapshot using the current UTC clock.
