@@ -122,7 +122,7 @@ func TestClientExecutesControlWithoutForwardingBrowserCredential(t *testing.T) {
 		if err := json.NewDecoder(request.Body).Decode(&envelope); err != nil || envelope.Request != controlRequest || envelope.Principal != principal || envelope.IdempotencyKey != "control-1" {
 			t.Fatalf("envelope=%+v err=%v", envelope, err)
 		}
-		_ = json.NewEncoder(response).Encode(contract.ControlReceipt{ContractVersion: contract.ControlContractVersion, Owner: controlRequest.Owner, Control: controlRequest.Control, ResourceType: controlRequest.ResourceType, ResourceID: controlRequest.ResourceID, OperationID: "operation-1", Outcome: "succeeded", ExecutedAt: time.Now().UTC()})
+		_ = json.NewEncoder(response).Encode(contract.ControlReceipt{ContractVersion: contract.ControlContractVersion, Owner: controlRequest.Owner, Control: controlRequest.Control, ResourceType: controlRequest.ResourceType, ResourceID: controlRequest.ResourceID, OperationID: "operation-1", Outcome: "succeeded", ResourceState: "succeeded", ExecutedAt: time.Now().UTC(), Verification: &contract.ControlVerification{Status: contract.ControlVerificationVerified, ResourceState: "succeeded", QueueKey: "report.snapshot_recovery", QueueState: contract.ControlQueueConverged, ObservedAt: time.Now().UTC()}})
 	}))
 	t.Cleanup(server.Close)
 	client, err := NewClient(Config{Endpoint: server.URL, Token: "service-secret", Client: server.Client()})

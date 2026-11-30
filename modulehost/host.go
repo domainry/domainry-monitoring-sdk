@@ -34,6 +34,13 @@ type ControlExecutor interface {
 	ExecuteControl(context.Context, contract.ControlRequest, contract.ControlPrincipal, string) (contract.ControlReceipt, error)
 }
 
+// ControlVerifier is implemented by the same source Owner's observation
+// provider. It reads authoritative state after execution; Runtime may call it
+// again on an idempotent replay without repeating the mutation.
+type ControlVerifier interface {
+	VerifyControl(context.Context, contract.ControlRequest, contract.ControlPrincipal, string, contract.ControlReceipt) (contract.ControlVerification, error)
+}
+
 // Host is the complete target-side provider registry. Runtime owns the
 // registry; the Monitoring SDK owns deterministic collection and isolation.
 type Host interface {

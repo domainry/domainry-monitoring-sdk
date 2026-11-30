@@ -39,7 +39,8 @@ func (targetHost) ExecuteControl(_ context.Context, request contract.ControlRequ
 	return contract.ControlReceipt{
 		ContractVersion: contract.ControlContractVersion, Owner: request.Owner, Control: request.Control,
 		ResourceType: request.ResourceType, ResourceID: request.ResourceID, OperationID: "operation-1",
-		Outcome: "succeeded", Replayed: false, ExecutedAt: time.Now().UTC(),
+		Outcome: "succeeded", ResourceState: "succeeded", Replayed: false, ExecutedAt: time.Now().UTC(),
+		Verification: &contract.ControlVerification{Status: contract.ControlVerificationVerified, ResourceState: "succeeded", QueueKey: "report.snapshot_recovery", QueueState: contract.ControlQueueConverged, ObservedAt: time.Now().UTC()},
 	}, nil
 }
 

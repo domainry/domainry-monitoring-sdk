@@ -9,7 +9,7 @@ import (
 	"unicode"
 )
 
-const ControlContractVersion = "domainry-monitoring-control-v1"
+const ControlContractVersion = "domainry-monitoring-control-v2"
 
 var controlReferencePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$`)
 
@@ -89,20 +89,47 @@ func (principal ControlPrincipal) Validate() error {
 // Owner payloads, credentials and arbitrary database values are never copied
 // into the receipt.
 type ControlReceipt struct {
-	ContractVersion string    `json:"contract_version"`
-	Owner           string    `json:"owner"`
-	Control         string    `json:"control"`
-	ResourceType    string    `json:"resource_type,omitempty"`
-	ResourceID      string    `json:"resource_id,omitempty"`
-	OperationID     string    `json:"operation_id"`
-	Outcome         string    `json:"outcome"`
-	ResourceState   string    `json:"resource_state,omitempty"`
-	Revision        *int64    `json:"revision,omitempty"`
-	Replayed        bool      `json:"replayed"`
-	ExecutedAt      time.Time `json:"executed_at"`
+	ContractVersion string               `json:"contract_version"`
+	Owner           string               `json:"owner"`
+	Control         string               `json:"control"`
+	ResourceType    string               `json:"resource_type,omitempty"`
+	ResourceID      string               `json:"resource_id,omitempty"`
+	OperationID     string               `json:"operation_id"`
+	Outcome         string               `json:"outcome"`
+	ResourceState   string               `json:"resource_state,omitempty"`
+	Revision        *int64               `json:"revision,omitempty"`
+	Replayed        bool                 `json:"replayed"`
+	ExecutedAt      time.Time            `json:"executed_at"`
+	Verification    *ControlVerification `json:"verification,omitempty"`
 }
 
-func (receipt ControlReceipt) ValidateFor(request ControlRequest) error {
+// ControlVerification is fresh, source-owned evidence observed after the
+// mutation receipt was committed. Pending is not success: async controls stay
+// pending until their authoritative resource has reached the recovered state
+// and the target has left its Owner's recovery queue.
+type ControlVerification struct {
+	Status        string    `json:"status"`
+	ResourceState string    `json:"resource_state"`
+	Revision      *int64    `json:"revision,omitempty"`
+	QueueKey      string    `json:"queue_key,omitempty"`
+	QueueState    string    `json:"queue_state,omitempty"`
+	ObservedAt    time.Time `json:"observed_at"`
+}
+
+const (
+	ControlVerificationPending  = "pending"
+	ControlVerificationVerified = "verified"
+	ControlVerificationFailed   = "failed"
+
+	ControlQueuePending       = "pending"
+	ControlQueueConverged     = "converged"
+	ControlQueueNotConverging = "not_converging"
+)
+
+// ValidateExecutionFor validates the durable mutation receipt before Runtime
+// attaches a fresh verification. Owner executors use this method because the
+// verifier is deliberately a separate read-only source-owned port.
+func (receipt ControlReceipt) ValidateExecutionFor(request ControlRequest) error {
 	if err := request.Validate(); err != nil {
 		return err
 	}
@@ -118,6 +145,43 @@ func (receipt ControlReceipt) ValidateFor(request ControlRequest) error {
 	}
 	if receipt.Revision != nil && *receipt.Revision < 0 {
 		return errors.New("Monitoring control revision is invalid")
+	}
+	return nil
+}
+
+func (receipt ControlReceipt) ValidateFor(request ControlRequest) error {
+	if err := receipt.ValidateExecutionFor(request); err != nil {
+		return err
+	}
+	if receipt.Verification == nil {
+		return errors.New("Monitoring control verification is required")
+	}
+	return receipt.Verification.Validate()
+}
+
+func (verification ControlVerification) Validate() error {
+	if verification.Status != ControlVerificationPending && verification.Status != ControlVerificationVerified && verification.Status != ControlVerificationFailed {
+		return errors.New("Monitoring control verification status is invalid")
+	}
+	if !stableKey(verification.ResourceState) || verification.ObservedAt.IsZero() {
+		return errors.New("Monitoring control verification evidence is invalid")
+	}
+	if verification.Revision != nil && *verification.Revision < 0 {
+		return errors.New("Monitoring control verification revision is invalid")
+	}
+	if (verification.QueueKey == "") != (verification.QueueState == "") {
+		return errors.New("Monitoring control queue verification is incomplete")
+	}
+	if verification.QueueKey != "" {
+		if !stableKey(verification.QueueKey) || (verification.QueueState != ControlQueuePending && verification.QueueState != ControlQueueConverged && verification.QueueState != ControlQueueNotConverging) {
+			return errors.New("Monitoring control queue verification is invalid")
+		}
+	}
+	if verification.Status == ControlVerificationVerified && verification.QueueState != "" && verification.QueueState != ControlQueueConverged {
+		return errors.New("verified Monitoring control has not converged")
+	}
+	if verification.Status == ControlVerificationPending && verification.QueueState == ControlQueueNotConverging {
+		return errors.New("pending Monitoring control cannot be not-converging")
 	}
 	return nil
 }
