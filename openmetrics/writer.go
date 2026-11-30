@@ -79,6 +79,7 @@ func writeHeaders(writer io.Writer) {
 		{"domainry_owner_slo_total", "Total source-owned SLO events in the current window."},
 		{"domainry_owner_slo_good", "Good source-owned SLO events in the current window."},
 		{"domainry_owner_slo_bad", "Bad source-owned SLO events in the current window."},
+		{"domainry_owner_control_info", "Declared source-owned recovery control capability."},
 		{"domainry_owner_collection_error", "Bounded source-owned observation collection failures."},
 	} {
 		_, _ = fmt.Fprintf(writer, "# HELP %s %s\n# TYPE %s gauge\n", definition.name, definition.help, definition.name)
@@ -141,6 +142,12 @@ func writeOwner(writer io.Writer, observation contract.OwnerObservation) {
 		number(writer, "domainry_owner_slo_good", base, slo.Good)
 		number(writer, "domainry_owner_slo_bad", base, slo.Bad)
 	}
+	for _, control := range observation.Controls {
+		metric(writer, "domainry_owner_control_info", labels{
+			"owner": descriptor.Owner, "module": descriptor.Module, "key": signalKey(descriptor.Owner, control.Key),
+			"label": control.Label, "effect": control.Effect, "risk": control.Risk, "permission": control.Permission,
+		}, 1)
+	}
 }
 
 func availability(writer io.Writer, owner, kind, key string, value contract.Availability) {
@@ -156,7 +163,7 @@ func number(writer io.Writer, name string, dimensions labels, value *float64) {
 }
 
 func metric(writer io.Writer, name string, dimensions labels, value float64) {
-	order := []string{"owner", "module", "topology", "kind", "key", "unit", "required", "state", "availability", "code"}
+	order := []string{"owner", "module", "topology", "kind", "key", "unit", "required", "state", "availability", "effect", "risk", "permission", "label", "code"}
 	_, _ = io.WriteString(writer, name)
 	if len(dimensions) > 0 {
 		_, _ = io.WriteString(writer, "{")

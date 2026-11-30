@@ -14,7 +14,7 @@ func TestWriteSnapshotExportsKnownFactsAndPreservesUnknowns(t *testing.T) {
 	descriptor := contract.SealOwnerDescriptor(contract.OwnerDescriptor{
 		Owner: "agent", Module: "agent", Service: "domainry-agent", Topology: "module", FreshnessSeconds: 30,
 		CapacityKeys: []string{"agent.model_budget", "agent.workspace_queue"}, QueueKeys: []string{"agent.task"},
-		DependencyKeys: []string{"agent.model"}, SLOKeys: []string{"agent.task_completion"},
+		DependencyKeys: []string{"agent.model"}, SLOKeys: []string{"agent.task_completion"}, ControlKeys: []string{"agent.retry"},
 	})
 	observation := contract.OwnerObservation{
 		Descriptor: descriptor, ObservedAt: now, Status: contract.OwnerStatusDegraded,
@@ -25,6 +25,7 @@ func TestWriteSnapshotExportsKnownFactsAndPreservesUnknowns(t *testing.T) {
 		Queues:       []contract.QueueObservation{{Key: "agent.task", Owner: "agent", Meta: contract.AvailableMeta(now, "task_store", "tasks", 300), Depth: contract.Number(7), OldestAgeSeconds: contract.Number(480), ArrivalRate: contract.Number(.2), CompletionRate: contract.Number(.1), State: contract.QueueStateNotConverging}},
 		Dependencies: []contract.DependencyObservation{{Key: "agent.model", Owner: "agent", Kind: "model", Required: true, Meta: contract.AvailableMeta(now, "runtime", "state", 0), State: contract.DependencyAvailable}},
 		SLOInputs:    []contract.SLOInput{{Key: "agent.task_completion", Owner: "agent", Meta: contract.AvailableMeta(now, "task_store", "events", 300), Objective: contract.Number(.99), Total: contract.Number(10), Good: contract.Number(9), Bad: contract.Number(1)}},
+		Controls:     []contract.ControlDescriptor{{Key: "agent.retry", Label: "Retry Agent task", Effect: "write", Risk: "high", Permission: "agent.operations.retry"}},
 	}
 	observation = observation.Normalize()
 	snapshot := contract.ObservationEnvelope{ContractVersion: contract.Version, ObservedAt: now, RuntimeID: "runtime-a", Identity: contract.Identity{ServiceName: "domainry-runtime"}, Owners: []contract.OwnerObservation{observation}, Errors: []contract.CollectionError{}}
@@ -42,6 +43,7 @@ func TestWriteSnapshotExportsKnownFactsAndPreservesUnknowns(t *testing.T) {
 		`domainry_owner_queue_oldest_age_seconds{owner="agent",key="task"} 480`,
 		`domainry_owner_dependency_state{owner="agent",kind="model",key="model",required="true",state="available"} 1`,
 		`domainry_owner_slo_bad{owner="agent",key="task_completion"} 1`,
+		`domainry_owner_control_info{owner="agent",module="agent",key="retry",effect="write",risk="high",permission="agent.operations.retry",label="Retry Agent task"} 1`,
 	} {
 		if !strings.Contains(metrics, expected) {
 			t.Fatalf("missing %q:\n%s", expected, metrics)

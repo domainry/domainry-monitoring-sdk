@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
 const Version = "domainry-monitoring-observation-v2"
@@ -435,8 +436,14 @@ type ControlDescriptor struct {
 }
 
 func (control ControlDescriptor) Validate() error {
-	if !stableKey(control.Key) || strings.TrimSpace(control.Label) == "" || !stableKey(control.Permission) {
+	label := strings.TrimSpace(control.Label)
+	if !stableKey(control.Key) || label == "" || len(label) > 96 || !stableKey(control.Permission) {
 		return fmt.Errorf("monitoring control identity is invalid")
+	}
+	for _, current := range label {
+		if unicode.IsControl(current) {
+			return fmt.Errorf("monitoring control label is invalid")
+		}
 	}
 	if control.Effect != "write" || (control.Risk != "low" && control.Risk != "medium" && control.Risk != "high") {
 		return fmt.Errorf("monitoring control policy is invalid")

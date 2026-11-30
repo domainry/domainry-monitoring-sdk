@@ -68,6 +68,22 @@ func TestDescriptorOnlyUnknownOwnerIsValidCollectionFailure(t *testing.T) {
 	}
 }
 
+func TestControlLabelRejectsUnboundedOrControlText(t *testing.T) {
+	valid := ControlDescriptor{Key: "scheduler.retry", Label: "Retry failed Scheduler work", Effect: "write", Risk: "high", Permission: "scheduler.operations.retry"}
+	if err := valid.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	invalid := valid
+	invalid.Label = "Retry\nprivate payload"
+	if err := invalid.Validate(); err == nil {
+		t.Fatal("control label with control text was accepted")
+	}
+	invalid.Label = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	if err := invalid.Validate(); err == nil {
+		t.Fatal("oversized control label was accepted")
+	}
+}
+
 func testDescriptor(owner string, capacityKeys []string) OwnerDescriptor {
 	return SealOwnerDescriptor(OwnerDescriptor{
 		Owner: owner, Module: owner, Service: "domainry-runtime", Topology: "module", FreshnessSeconds: 60,
