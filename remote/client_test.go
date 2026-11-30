@@ -111,6 +111,30 @@ func TestClientResolvesTraceDetailWithoutForwardingBrowserCredential(t *testing.
 	}
 }
 
+func TestClientExecutesControlWithoutForwardingBrowserCredential(t *testing.T) {
+	controlRequest := contract.ControlRequest{ContractVersion: contract.ControlContractVersion, Owner: "report", Control: "report.retry_snapshot", ResourceType: "report", ResourceID: "sales", Reason: "Recover failed snapshot"}
+	principal := contract.ControlPrincipal{WorkspaceID: "workspace", SubjectID: "operator", RequestID: strings.Repeat("1", 32)}
+	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		if request.URL.Path != ControlPath || request.Header.Get("Authorization") != "Bearer service-secret" || request.Header.Get("Cookie") != "" {
+			t.Fatalf("request path=%q headers=%v", request.URL.Path, request.Header)
+		}
+		var envelope monitoringsdk.ControlEnvelope
+		if err := json.NewDecoder(request.Body).Decode(&envelope); err != nil || envelope.Request != controlRequest || envelope.Principal != principal || envelope.IdempotencyKey != "control-1" {
+			t.Fatalf("envelope=%+v err=%v", envelope, err)
+		}
+		_ = json.NewEncoder(response).Encode(contract.ControlReceipt{ContractVersion: contract.ControlContractVersion, Owner: controlRequest.Owner, Control: controlRequest.Control, ResourceType: controlRequest.ResourceType, ResourceID: controlRequest.ResourceID, OperationID: "operation-1", Outcome: "succeeded", ExecutedAt: time.Now().UTC()})
+	}))
+	t.Cleanup(server.Close)
+	client, err := NewClient(Config{Endpoint: server.URL, Token: "service-secret", Client: server.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := client.ExecuteControl(t.Context(), controlRequest, principal, "control-1")
+	if err != nil || receipt.ValidateFor(controlRequest) != nil {
+		t.Fatalf("receipt=%+v err=%v", receipt, err)
+	}
+}
+
 func TestClientRejectsHTTPFailureWithoutCopyingResponseBody(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
 		response.WriteHeader(http.StatusServiceUnavailable)

@@ -17,7 +17,7 @@ import (
 	"github.com/domainry/domainry-monitoring-sdk/modulehost"
 )
 
-const traceDetailRequestMaxBytes = 32 << 10
+const targetMutationRequestMaxBytes = 32 << 10
 
 type Config struct {
 	Application monitoringsdk.ApplicationRef
@@ -29,6 +29,7 @@ type Handler struct {
 	runtimeID string
 	host      modulehost.Host
 	detail    modulehost.TraceDetailHost
+	control   modulehost.ControlHost
 	token     string
 	mux       *http.ServeMux
 }
@@ -51,10 +52,16 @@ func New(config Config) (*Handler, error) {
 	if detail, ok := config.Host.(modulehost.TraceDetailHost); ok {
 		handler.detail = detail
 	}
+	if control, ok := config.Host.(modulehost.ControlHost); ok {
+		handler.control = control
+	}
 	handler.mux.HandleFunc("GET "+monitoringsdk.InternalDescriptorPath, handler.authorize(handler.descriptor))
 	handler.mux.HandleFunc("GET "+monitoringsdk.InternalSnapshotPath, handler.authorize(handler.snapshot))
 	if handler.detail != nil {
 		handler.mux.HandleFunc("POST "+monitoringsdk.InternalTraceDetailPath, handler.authorize(handler.traceDetail))
+	}
+	if handler.control != nil {
+		handler.mux.HandleFunc("POST "+monitoringsdk.InternalControlPath, handler.authorize(handler.executeControl))
 	}
 	return handler, nil
 }
@@ -75,6 +82,9 @@ func (handler *Handler) authorize(next http.HandlerFunc) http.HandlerFunc {
 
 func (handler *Handler) descriptor(response http.ResponseWriter, _ *http.Request) {
 	capabilities := []string{monitoringsdk.CapabilitySnapshot}
+	if handler.control != nil {
+		capabilities = append([]string{monitoringsdk.CapabilityControl}, capabilities...)
+	}
 	if handler.detail != nil {
 		capabilities = append(capabilities, monitoringsdk.CapabilityTraceDetail)
 	}
@@ -95,7 +105,7 @@ func (handler *Handler) snapshot(response http.ResponseWriter, request *http.Req
 }
 
 func (handler *Handler) traceDetail(response http.ResponseWriter, request *http.Request) {
-	request.Body = http.MaxBytesReader(response, request.Body, traceDetailRequestMaxBytes)
+	request.Body = http.MaxBytesReader(response, request.Body, targetMutationRequestMaxBytes)
 	payload, err := io.ReadAll(request.Body)
 	if err != nil || len(payload) == 0 {
 		writeError(response, http.StatusBadRequest, "monitoring.trace_detail_invalid")
@@ -120,6 +130,51 @@ func (handler *Handler) traceDetail(response http.ResponseWriter, request *http.
 	}
 	response.Header().Set("X-Content-Type-Options", "nosniff")
 	writeJSON(response, http.StatusOK, detail)
+}
+
+func (handler *Handler) executeControl(response http.ResponseWriter, request *http.Request) {
+	request.Body = http.MaxBytesReader(response, request.Body, targetMutationRequestMaxBytes)
+	payload, err := io.ReadAll(request.Body)
+	if err != nil || len(payload) == 0 {
+		writeError(response, http.StatusBadRequest, "monitoring.control_invalid")
+		return
+	}
+	var envelope monitoringsdk.ControlEnvelope
+	decoder := json.NewDecoder(bytes.NewReader(payload))
+	decoder.DisallowUnknownFields()
+	if err = decoder.Decode(&envelope); err != nil || decoder.Decode(&struct{}{}) != io.EOF || envelope.Validate() != nil {
+		writeError(response, http.StatusBadRequest, "monitoring.control_invalid")
+		return
+	}
+	receipt, err := handler.control.ExecuteControl(request.Context(), envelope.Request, envelope.Principal, envelope.IdempotencyKey)
+	if err != nil {
+		status, code := controlFailure(err)
+		writeError(response, status, code)
+		return
+	}
+	if err = receipt.ValidateFor(envelope.Request); err != nil {
+		writeError(response, http.StatusServiceUnavailable, "monitoring.control_unavailable")
+		return
+	}
+	response.Header().Set("X-Content-Type-Options", "nosniff")
+	writeJSON(response, http.StatusOK, receipt)
+}
+
+func controlFailure(err error) (int, string) {
+	switch contract.ControlErrorCodeOf(err) {
+	case contract.ControlErrorInvalid:
+		return http.StatusBadRequest, "monitoring.control_invalid"
+	case contract.ControlErrorDenied:
+		return http.StatusForbidden, "monitoring.control_denied"
+	case contract.ControlErrorNotFound:
+		return http.StatusNotFound, "monitoring.control_not_found"
+	case contract.ControlErrorConflict, contract.ControlErrorInProgress:
+		return http.StatusConflict, "monitoring.control_conflict"
+	case contract.ControlErrorAuditUnavailable:
+		return http.StatusServiceUnavailable, "monitoring.control_audit_unavailable"
+	default:
+		return http.StatusServiceUnavailable, "monitoring.control_unavailable"
+	}
 }
 
 func traceDetailFailure(err error) (int, string) {

@@ -5,6 +5,7 @@ import actioncontract "github.com/domainry/domainry-foundation/action"
 const MonitoringHTTPAdapterContractVersion = "domainry-monitoring-http-adapter-v2"
 const ActionMonitoringSnapshotRead = "monitoring.snapshot.read"
 const ActionMonitoringTraceDetailRead = "monitoring.trace_detail.read"
+const ActionMonitoringControlExecute = "monitoring.control.execute"
 
 type HTTPRouteContract struct {
 	Action actioncontract.ActionDefinition `json:"action"`
@@ -68,6 +69,24 @@ func MonitoringHTTPAdapterContract() HTTPAdapterContract {
 					LifecycleStatus: actioncontract.LifecycleActive,
 				},
 				EffectClass: actioncontract.EffectRead, RiskLevel: actioncontract.RiskHigh, IdempotencyDecision: "not_applicable", AuditClass: "monitoring_sensitive_detail_read", AuditEvent: "monitoring.trace_detail.viewed", LifecycleStatus: actioncontract.LifecycleActive,
+			},
+		}, {
+			Action: actioncontract.ActionDefinition{
+				Key: ActionMonitoringControlExecute, Owner: "module:monitoring", SourceKind: "module_http", CapabilityKey: "monitoring.control", CapabilityLabel: "Monitoring recovery control",
+				OperationKey: "execute", OperationLabel: "Execute recovery control", Label: "Execute recovery control", Exposures: []actioncontract.Exposure{actioncontract.ExposureOps},
+				Authorization: actioncontract.Authorization{Strategy: actioncontract.AuthorizationAuthenticated},
+				HTTP:          &actioncontract.HTTPBinding{Method: "POST", RouteTemplate: "/monitoring/v2/controls/execute"},
+				Permission: &actioncontract.PermissionDefinition{
+					Key: ActionMonitoringControlExecute, Owner: "module:monitoring", ModuleKey: "monitoring", GroupKey: "monitoring.control",
+					ResourceKey: "monitoring.control", OperationKey: "execute", Label: "Execute recovery control", Category: "Monitoring",
+					GrantMode: actioncontract.PermissionGrantInternal, ScopeKind: actioncontract.PermissionScopeNone, DefaultLocale: "en",
+					I18n: actioncontract.PermissionLocalizedText{
+						"en":    {ModuleLabel: "Monitoring", GroupLabel: "Recovery controls", ResourceLabel: "Recovery control", OperationLabel: "Execute", Label: "Execute recovery control", Description: "Allows executing an Owner-authorized, idempotent and audited recovery control."},
+						"zh-CN": {ModuleLabel: "监控", GroupLabel: "恢复控制", ResourceLabel: "恢复控制", OperationLabel: "执行", Label: "执行恢复控制", Description: "允许执行由 Owner 鉴权、幂等并审计的恢复控制。"},
+					},
+					LifecycleStatus: actioncontract.LifecycleActive,
+				},
+				EffectClass: actioncontract.EffectWrite, RiskLevel: actioncontract.RiskHigh, IdempotencyDecision: "caller_key_required", AuditClass: "monitoring_recovery_control", AuditEvent: "monitoring.control.executed", LifecycleStatus: actioncontract.LifecycleActive,
 			},
 		}},
 	}

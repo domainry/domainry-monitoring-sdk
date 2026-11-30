@@ -24,6 +24,7 @@ const (
 	DescriptorPath          = monitoringsdk.InternalDescriptorPath
 	SnapshotPath            = monitoringsdk.InternalSnapshotPath
 	TraceDetailPath         = monitoringsdk.InternalTraceDetailPath
+	ControlPath             = monitoringsdk.InternalControlPath
 	defaultTimeout          = 10 * time.Second
 	defaultMaxResponseBytes = int64(2 << 20)
 )
@@ -135,6 +136,38 @@ func (client *Client) ResolveTraceDetail(ctx context.Context, request contract.T
 	return detail, nil
 }
 
+func (client *Client) ExecuteControl(ctx context.Context, request contract.ControlRequest, principal contract.ControlPrincipal, idempotencyKey string) (contract.ControlReceipt, error) {
+	if err := request.Validate(); err != nil {
+		return contract.ControlReceipt{}, contract.NewControlError(contract.ControlErrorInvalid, err)
+	}
+	if err := principal.Validate(); err != nil {
+		return contract.ControlReceipt{}, contract.NewControlError(contract.ControlErrorDenied, err)
+	}
+	if err := contract.ValidateControlIdempotencyKey(idempotencyKey); err != nil {
+		return contract.ControlReceipt{}, contract.NewControlError(contract.ControlErrorInvalid, err)
+	}
+	var receipt contract.ControlReceipt
+	status, err := client.post(ctx, ControlPath, monitoringsdk.ControlEnvelope{Request: request, Principal: principal, IdempotencyKey: idempotencyKey}, &receipt)
+	if err != nil {
+		code := contract.ControlErrorUnavailable
+		switch status {
+		case http.StatusBadRequest:
+			code = contract.ControlErrorInvalid
+		case http.StatusForbidden:
+			code = contract.ControlErrorDenied
+		case http.StatusNotFound:
+			code = contract.ControlErrorNotFound
+		case http.StatusConflict:
+			code = contract.ControlErrorConflict
+		}
+		return contract.ControlReceipt{}, contract.NewControlError(code, err)
+	}
+	if err = receipt.ValidateFor(request); err != nil {
+		return contract.ControlReceipt{}, contract.NewControlError(contract.ControlErrorUnavailable, err)
+	}
+	return receipt, nil
+}
+
 func (client *Client) get(ctx context.Context, path string, output any) error {
 	requestContext, cancel := context.WithTimeout(ctx, client.timeout)
 	defer cancel()
@@ -213,3 +246,4 @@ func (client *Client) post(ctx context.Context, path string, input, output any) 
 }
 
 var _ modulehost.TraceDetailResolver = (*Client)(nil)
+var _ modulehost.ControlExecutor = (*Client)(nil)

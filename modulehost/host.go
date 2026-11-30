@@ -27,6 +27,13 @@ type TraceDetailResolver interface {
 	ResolveTraceDetail(context.Context, contract.TraceDetailRequest, contract.TraceDetailPrincipal) (contract.TraceDetail, error)
 }
 
+// ControlExecutor is an optional source-owned recovery port. The Owner must
+// validate its exact target and invoke its existing business application
+// service; implementations must never mutate an Owner database directly.
+type ControlExecutor interface {
+	ExecuteControl(context.Context, contract.ControlRequest, contract.ControlPrincipal, string) (contract.ControlReceipt, error)
+}
+
 // Host is the complete target-side provider registry. Runtime owns the
 // registry; the Monitoring SDK owns deterministic collection and isolation.
 type Host interface {
@@ -39,6 +46,12 @@ type Host interface {
 // metrics target from acquiring a sensitive-content capability.
 type TraceDetailHost interface {
 	ResolveTraceDetail(context.Context, contract.TraceDetailRequest, contract.TraceDetailPrincipal) (contract.TraceDetail, error)
+}
+
+// ControlHost is kept separate from the observation Host so a public metrics
+// target cannot accidentally acquire a mutation capability.
+type ControlHost interface {
+	ExecuteControl(context.Context, contract.ControlRequest, contract.ControlPrincipal, string) (contract.ControlReceipt, error)
 }
 
 // CollectSnapshot collects one target snapshot using the current UTC clock.

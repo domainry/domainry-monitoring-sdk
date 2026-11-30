@@ -17,10 +17,12 @@ const (
 	DeploymentModeSaaS      DeploymentMode = "saas"
 	ProtocolVersionV2                      = "domainry-monitoring-protocol-v2"
 	CapabilitySnapshot                     = "snapshot"
+	CapabilityControl                      = "control"
 	CapabilityTraceDetail                  = "trace_detail"
 	InternalDescriptorPath                 = "/internal/monitoring/v2/descriptor"
 	InternalSnapshotPath                   = "/internal/monitoring/v2/snapshot"
 	InternalTraceDetailPath                = "/internal/monitoring/v2/trace-details/resolve"
+	InternalControlPath                    = "/internal/monitoring/v2/controls/execute"
 )
 
 // TraceDetailEnvelope is the service-authenticated handoff from the Runtime
@@ -36,6 +38,24 @@ func (envelope TraceDetailEnvelope) Validate() error {
 		return err
 	}
 	return envelope.Principal.Validate()
+}
+
+// ControlEnvelope is the service-authenticated handoff to a standalone
+// source Owner. It carries no browser credential or raw AccessBundle.
+type ControlEnvelope struct {
+	Request        contract.ControlRequest   `json:"request"`
+	Principal      contract.ControlPrincipal `json:"principal"`
+	IdempotencyKey string                    `json:"idempotency_key"`
+}
+
+func (envelope ControlEnvelope) Validate() error {
+	if err := envelope.Request.Validate(); err != nil {
+		return err
+	}
+	if err := envelope.Principal.Validate(); err != nil {
+		return err
+	}
+	return contract.ValidateControlIdempotencyKey(envelope.IdempotencyKey)
 }
 
 type ApplicationRef struct {
@@ -84,6 +104,7 @@ type Binding interface {
 	Descriptor() Descriptor
 	Snapshot(context.Context) (contract.ObservationEnvelope, error)
 	ResolveTraceDetail(context.Context, contract.TraceDetailRequest, contract.TraceDetailPrincipal) (contract.TraceDetail, error)
+	ExecuteControl(context.Context, contract.ControlRequest, contract.ControlPrincipal, string) (contract.ControlReceipt, error)
 	Close(context.Context) error
 }
 
