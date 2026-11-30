@@ -84,6 +84,12 @@ func writeHeaders(writer io.Writer) {
 	} {
 		_, _ = fmt.Fprintf(writer, "# HELP %s %s\n# TYPE %s gauge\n", definition.name, definition.help, definition.name)
 	}
+	for _, definition := range []struct{ name, help string }{
+		{"domainry_owner_capacity_wait_total", "Cumulative source-owned capacity waits."},
+		{"domainry_owner_capacity_wait_duration_seconds_total", "Cumulative time spent waiting for source-owned capacity."},
+	} {
+		_, _ = fmt.Fprintf(writer, "# HELP %s %s\n# TYPE %s counter\n", definition.name, definition.help, definition.name)
+	}
 }
 
 func writeOwner(writer io.Writer, observation contract.OwnerObservation) {
@@ -111,6 +117,8 @@ func writeOwner(writer io.Writer, observation contract.OwnerObservation) {
 		number(writer, "domainry_owner_capacity_net_growth_rate", base, capacity.NetGrowthRate)
 		number(writer, "domainry_owner_capacity_backlog", base, capacity.Backlog)
 		number(writer, "domainry_owner_capacity_oldest_age_seconds", base, capacity.OldestAgeSeconds)
+		number(writer, "domainry_owner_capacity_wait_total", base, capacity.WaitCountTotal)
+		number(writer, "domainry_owner_capacity_wait_duration_seconds_total", base, capacity.WaitDurationTotal)
 		number(writer, "domainry_owner_capacity_drain_eta_seconds", base, capacity.DrainETASeconds)
 		number(writer, "domainry_owner_capacity_exhaustion_eta_seconds", base, capacity.ExhaustionETASeconds)
 	}

@@ -216,6 +216,8 @@ type CapacityObservation struct {
 	NetGrowthRate        *float64      `json:"net_growth_rate,omitempty"`
 	Backlog              *float64      `json:"backlog,omitempty"`
 	OldestAgeSeconds     *float64      `json:"oldest_age_seconds,omitempty"`
+	WaitCountTotal       *float64      `json:"wait_count_total,omitempty"`
+	WaitDurationTotal    *float64      `json:"wait_duration_seconds_total,omitempty"`
 	DrainETASeconds      *float64      `json:"drain_eta_seconds,omitempty"`
 	ExhaustionETASeconds *float64      `json:"exhaustion_eta_seconds,omitempty"`
 	State                CapacityState `json:"state"`
@@ -264,7 +266,8 @@ func (observation CapacityObservation) Validate() error {
 	values := []*float64{
 		observation.Current, observation.ConfiguredLimit, observation.EffectiveLimit, observation.Reserved,
 		observation.Headroom, observation.UtilizationRatio, observation.ArrivalRate, observation.CompletionRate,
-		observation.Backlog, observation.OldestAgeSeconds, observation.DrainETASeconds, observation.ExhaustionETASeconds,
+		observation.Backlog, observation.OldestAgeSeconds, observation.WaitCountTotal, observation.WaitDurationTotal,
+		observation.DrainETASeconds, observation.ExhaustionETASeconds,
 	}
 	for _, value := range values {
 		if value != nil && (math.IsNaN(*value) || math.IsInf(*value, 0) || *value < 0) {

@@ -29,7 +29,8 @@ func TestCapacityNormalizationMakesLimitsAndTrendExplicit(t *testing.T) {
 		Capacities: []CapacityObservation{{
 			Key: "workers", Owner: "scheduler", ResourceKind: "concurrency", ThresholdProfile: "default",
 			Meta: AvailableMeta(now, "scheduler", "workers", 60), Current: Number(80), ConfiguredLimit: Number(100),
-			Reserved: Number(10), ArrivalRate: Number(5), CompletionRate: Number(3), Backlog: Number(20), State: CapacityStateWarning,
+			Reserved: Number(10), ArrivalRate: Number(5), CompletionRate: Number(3), Backlog: Number(20),
+			WaitCountTotal: Number(4), WaitDurationTotal: Number(.5), State: CapacityStateWarning,
 		}},
 	}.Normalize()
 	capacity := observation.Capacities[0]
@@ -37,6 +38,8 @@ func TestCapacityNormalizationMakesLimitsAndTrendExplicit(t *testing.T) {
 	assertNumber(t, "headroom", capacity.Headroom, 10)
 	assertNumber(t, "net growth", capacity.NetGrowthRate, 2)
 	assertNumber(t, "exhaustion ETA", capacity.ExhaustionETASeconds, 5)
+	assertNumber(t, "wait count", capacity.WaitCountTotal, 4)
+	assertNumber(t, "wait duration", capacity.WaitDurationTotal, .5)
 	if err := observation.Validate(); err != nil {
 		t.Fatal(err)
 	}
