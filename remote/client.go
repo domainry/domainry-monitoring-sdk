@@ -17,11 +17,13 @@ import (
 	"github.com/domainry/domainry-foundation/telemetry"
 	monitoringsdk "github.com/domainry/domainry-monitoring-sdk"
 	"github.com/domainry/domainry-monitoring-sdk/contract"
+	"github.com/domainry/domainry-monitoring-sdk/modulehost"
 )
 
 const (
 	DescriptorPath          = monitoringsdk.InternalDescriptorPath
 	SnapshotPath            = monitoringsdk.InternalSnapshotPath
+	TraceDetailPath         = monitoringsdk.InternalTraceDetailPath
 	defaultTimeout          = 10 * time.Second
 	defaultMaxResponseBytes = int64(2 << 20)
 )
@@ -106,6 +108,33 @@ func (client *Client) Snapshot(ctx context.Context) (contract.ObservationEnvelop
 	return snapshot, nil
 }
 
+func (client *Client) ResolveTraceDetail(ctx context.Context, request contract.TraceDetailRequest, principal contract.TraceDetailPrincipal) (contract.TraceDetail, error) {
+	if err := request.Validate(); err != nil {
+		return contract.TraceDetail{}, contract.NewTraceDetailError(contract.TraceDetailErrorInvalid, err)
+	}
+	if err := principal.Validate(); err != nil {
+		return contract.TraceDetail{}, contract.NewTraceDetailError(contract.TraceDetailErrorDenied, err)
+	}
+	var detail contract.TraceDetail
+	status, err := client.post(ctx, TraceDetailPath, monitoringsdk.TraceDetailEnvelope{Request: request, Principal: principal}, &detail)
+	if err != nil {
+		code := contract.TraceDetailErrorUnavailable
+		switch status {
+		case http.StatusBadRequest:
+			code = contract.TraceDetailErrorInvalid
+		case http.StatusForbidden:
+			code = contract.TraceDetailErrorDenied
+		case http.StatusNotFound:
+			code = contract.TraceDetailErrorNotFound
+		}
+		return contract.TraceDetail{}, contract.NewTraceDetailError(code, err)
+	}
+	if err = detail.ValidateFor(request); err != nil {
+		return contract.TraceDetail{}, contract.NewTraceDetailError(contract.TraceDetailErrorUnavailable, err)
+	}
+	return detail, nil
+}
+
 func (client *Client) get(ctx context.Context, path string, output any) error {
 	requestContext, cancel := context.WithTimeout(ctx, client.timeout)
 	defer cancel()
@@ -141,3 +170,46 @@ func (client *Client) get(ctx context.Context, path string, output any) error {
 	}
 	return nil
 }
+
+func (client *Client) post(ctx context.Context, path string, input, output any) (int, error) {
+	payload, err := json.Marshal(input)
+	if err != nil {
+		return 0, err
+	}
+	requestContext, cancel := context.WithTimeout(ctx, client.timeout)
+	defer cancel()
+	requestContext = telemetry.WithHTTPClientOperation(requestContext, "monitoring.target.trace_detail")
+	request, err := http.NewRequestWithContext(requestContext, http.MethodPost, client.endpoint+path, bytes.NewReader(payload))
+	if err != nil {
+		return 0, err
+	}
+	request.Header.Set("Accept", "application/json")
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer "+client.token)
+	response, err := client.httpClient.Do(request)
+	if err != nil {
+		return 0, fmt.Errorf("request failed: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return response.StatusCode, fmt.Errorf("unexpected status %d", response.StatusCode)
+	}
+	responsePayload, err := io.ReadAll(io.LimitReader(response.Body, client.maxResponseBytes+1))
+	if err != nil {
+		return response.StatusCode, fmt.Errorf("read response: %w", err)
+	}
+	if int64(len(responsePayload)) > client.maxResponseBytes {
+		return response.StatusCode, fmt.Errorf("response exceeds %d bytes", client.maxResponseBytes)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(responsePayload))
+	decoder.DisallowUnknownFields()
+	if err = decoder.Decode(output); err != nil {
+		return response.StatusCode, fmt.Errorf("decode response: %w", err)
+	}
+	if decoder.Decode(&struct{}{}) != io.EOF {
+		return response.StatusCode, fmt.Errorf("decode response: trailing JSON value")
+	}
+	return response.StatusCode, nil
+}
+
+var _ modulehost.TraceDetailResolver = (*Client)(nil)

@@ -2,6 +2,8 @@ package remote
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -72,6 +74,40 @@ func TestClientPullsDescriptorAndSnapshotWithOneTraceIdentity(t *testing.T) {
 		if request.correlationID != "" || request.requestID != traceID.String() {
 			t.Fatalf("correlation=%q request_id=%q", request.correlationID, request.requestID)
 		}
+	}
+}
+
+func TestClientResolvesTraceDetailWithoutForwardingBrowserCredential(t *testing.T) {
+	attempt := 2
+	detailRequest := contract.TraceDetailRequest{
+		ContractVersion: contract.TraceDetailContractVersion, Owner: "evaluation", OwnerExecutionID: "evaluationattempt_" + strings.Repeat("a", 64),
+		ContentReference: "evaluation_attempt:" + strings.Repeat("b", 64), SpanKind: "evaluation", OperationKey: "evaluation.attempt", Attempt: &attempt,
+	}
+	principal := contract.TraceDetailPrincipal{WorkspaceID: "workspace", SubjectID: "operator", RequestID: strings.Repeat("1", 32)}
+	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		if request.URL.Path != TraceDetailPath || request.Header.Get("Authorization") != "Bearer service-secret" || request.Header.Get("Cookie") != "" {
+			t.Fatalf("request path=%q headers=%v", request.URL.Path, request.Header)
+		}
+		var envelope monitoringsdk.TraceDetailEnvelope
+		if err := json.NewDecoder(request.Body).Decode(&envelope); err != nil || envelope.Request.OwnerExecutionID != detailRequest.OwnerExecutionID || envelope.Principal != principal {
+			t.Fatalf("envelope=%+v err=%v", envelope, err)
+		}
+		payload := json.RawMessage(`{"status":"completed"}`)
+		digest := sha256.Sum256(payload)
+		_ = json.NewEncoder(response).Encode(contract.TraceDetail{
+			ContractVersion: contract.TraceDetailContractVersion, Owner: detailRequest.Owner, OwnerExecutionID: detailRequest.OwnerExecutionID,
+			ContentReference: detailRequest.ContentReference, SpanKind: detailRequest.SpanKind, Title: "Evaluation attempt", Redacted: true, RetrievedAt: time.Now().UTC(),
+			Sections: []contract.TraceDetailSection{{Key: "outcome", Label: "Outcome", MediaType: contract.TraceDetailMediaTypeJSON, Content: payload, PayloadSHA256: hex.EncodeToString(digest[:]), OriginalBytes: int64(len(payload))}},
+		})
+	}))
+	t.Cleanup(server.Close)
+	client, err := NewClient(Config{Endpoint: server.URL, Token: "service-secret", Client: server.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	detail, err := client.ResolveTraceDetail(t.Context(), detailRequest, principal)
+	if err != nil || detail.ValidateFor(detailRequest) != nil {
+		t.Fatalf("detail=%+v err=%v", detail, err)
 	}
 }
 

@@ -13,14 +13,30 @@ import (
 type DeploymentMode string
 
 const (
-	DeploymentModeModule   DeploymentMode = "module"
-	DeploymentModeSaaS     DeploymentMode = "saas"
-	ProtocolVersionV2                     = "domainry-monitoring-protocol-v2"
-	CapabilitySnapshot                    = "snapshot"
-	CapabilityTraceDetail                 = "trace_detail"
-	InternalDescriptorPath                = "/internal/monitoring/v2/descriptor"
-	InternalSnapshotPath                  = "/internal/monitoring/v2/snapshot"
+	DeploymentModeModule    DeploymentMode = "module"
+	DeploymentModeSaaS      DeploymentMode = "saas"
+	ProtocolVersionV2                      = "domainry-monitoring-protocol-v2"
+	CapabilitySnapshot                     = "snapshot"
+	CapabilityTraceDetail                  = "trace_detail"
+	InternalDescriptorPath                 = "/internal/monitoring/v2/descriptor"
+	InternalSnapshotPath                   = "/internal/monitoring/v2/snapshot"
+	InternalTraceDetailPath                = "/internal/monitoring/v2/trace-details/resolve"
 )
+
+// TraceDetailEnvelope is the service-authenticated handoff from the Runtime
+// authorization/Audit boundary to a standalone source Owner. The target trusts
+// only the Runtime credential; browser credentials never cross this boundary.
+type TraceDetailEnvelope struct {
+	Request   contract.TraceDetailRequest   `json:"request"`
+	Principal contract.TraceDetailPrincipal `json:"principal"`
+}
+
+func (envelope TraceDetailEnvelope) Validate() error {
+	if err := envelope.Request.Validate(); err != nil {
+		return err
+	}
+	return envelope.Principal.Validate()
+}
 
 type ApplicationRef struct {
 	RuntimeID string `json:"runtime_id"`

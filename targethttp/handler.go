@@ -4,15 +4,20 @@
 package targethttp
 
 import (
+	"bytes"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 
 	monitoringsdk "github.com/domainry/domainry-monitoring-sdk"
+	"github.com/domainry/domainry-monitoring-sdk/contract"
 	"github.com/domainry/domainry-monitoring-sdk/modulehost"
 )
+
+const traceDetailRequestMaxBytes = 32 << 10
 
 type Config struct {
 	Application monitoringsdk.ApplicationRef
@@ -23,6 +28,7 @@ type Config struct {
 type Handler struct {
 	runtimeID string
 	host      modulehost.Host
+	detail    modulehost.TraceDetailHost
 	token     string
 	mux       *http.ServeMux
 }
@@ -42,8 +48,14 @@ func New(config Config) (*Handler, error) {
 		return nil, errors.New("Monitoring target token is required")
 	}
 	handler := &Handler{runtimeID: config.Application.RuntimeID, host: config.Host, token: token, mux: http.NewServeMux()}
+	if detail, ok := config.Host.(modulehost.TraceDetailHost); ok {
+		handler.detail = detail
+	}
 	handler.mux.HandleFunc("GET "+monitoringsdk.InternalDescriptorPath, handler.authorize(handler.descriptor))
 	handler.mux.HandleFunc("GET "+monitoringsdk.InternalSnapshotPath, handler.authorize(handler.snapshot))
+	if handler.detail != nil {
+		handler.mux.HandleFunc("POST "+monitoringsdk.InternalTraceDetailPath, handler.authorize(handler.traceDetail))
+	}
 	return handler, nil
 }
 
@@ -61,11 +73,15 @@ func (handler *Handler) authorize(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-func (*Handler) descriptor(response http.ResponseWriter, _ *http.Request) {
+func (handler *Handler) descriptor(response http.ResponseWriter, _ *http.Request) {
+	capabilities := []string{monitoringsdk.CapabilitySnapshot}
+	if handler.detail != nil {
+		capabilities = append(capabilities, monitoringsdk.CapabilityTraceDetail)
+	}
 	writeJSON(response, http.StatusOK, monitoringsdk.Descriptor{
 		ProtocolVersion: monitoringsdk.ProtocolVersionV2,
 		Mode:            monitoringsdk.DeploymentModeSaaS,
-		Capabilities:    []string{monitoringsdk.CapabilitySnapshot},
+		Capabilities:    capabilities,
 	})
 }
 
@@ -76,6 +92,47 @@ func (handler *Handler) snapshot(response http.ResponseWriter, request *http.Req
 		return
 	}
 	writeJSON(response, http.StatusOK, snapshot)
+}
+
+func (handler *Handler) traceDetail(response http.ResponseWriter, request *http.Request) {
+	request.Body = http.MaxBytesReader(response, request.Body, traceDetailRequestMaxBytes)
+	payload, err := io.ReadAll(request.Body)
+	if err != nil || len(payload) == 0 {
+		writeError(response, http.StatusBadRequest, "monitoring.trace_detail_invalid")
+		return
+	}
+	var envelope monitoringsdk.TraceDetailEnvelope
+	decoder := json.NewDecoder(bytes.NewReader(payload))
+	decoder.DisallowUnknownFields()
+	if err = decoder.Decode(&envelope); err != nil || decoder.Decode(&struct{}{}) != io.EOF || envelope.Validate() != nil {
+		writeError(response, http.StatusBadRequest, "monitoring.trace_detail_invalid")
+		return
+	}
+	detail, err := handler.detail.ResolveTraceDetail(request.Context(), envelope.Request, envelope.Principal)
+	if err != nil {
+		status, code := traceDetailFailure(err)
+		writeError(response, status, code)
+		return
+	}
+	if err = detail.ValidateFor(envelope.Request); err != nil {
+		writeError(response, http.StatusServiceUnavailable, "monitoring.trace_detail_unavailable")
+		return
+	}
+	response.Header().Set("X-Content-Type-Options", "nosniff")
+	writeJSON(response, http.StatusOK, detail)
+}
+
+func traceDetailFailure(err error) (int, string) {
+	switch contract.TraceDetailErrorCodeOf(err) {
+	case contract.TraceDetailErrorInvalid:
+		return http.StatusBadRequest, "monitoring.trace_detail_invalid"
+	case contract.TraceDetailErrorDenied:
+		return http.StatusForbidden, "monitoring.trace_detail_denied"
+	case contract.TraceDetailErrorNotFound:
+		return http.StatusNotFound, "monitoring.trace_detail_not_found"
+	default:
+		return http.StatusServiceUnavailable, "monitoring.trace_detail_unavailable"
+	}
 }
 
 func writeError(response http.ResponseWriter, status int, code string) {
