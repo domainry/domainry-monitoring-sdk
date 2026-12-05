@@ -78,7 +78,7 @@ func TestTargetHTTPExecutesServiceAuthenticatedControl(t *testing.T) {
 		t.Fatal(err)
 	}
 	controlRequest := contract.ControlRequest{ContractVersion: contract.ControlContractVersion, Owner: "report", Control: "report.retry_snapshot", ResourceType: "report", ResourceID: "sales", Reason: "Recover failed snapshot"}
-	payload, _ := json.Marshal(monitoringsdk.ControlEnvelope{Request: controlRequest, Principal: contract.ControlPrincipal{WorkspaceID: "workspace", SubjectID: "operator", RequestID: strings.Repeat("1", 32)}, IdempotencyKey: "control-1"})
+	payload, _ := json.Marshal(monitoringsdk.ControlEnvelope{Request: controlRequest, Principal: contract.ControlPrincipal{TenantID: "tenant", SubjectID: "operator", RequestID: strings.Repeat("1", 32)}, IdempotencyKey: "control-1"})
 	request := httptest.NewRequest(http.MethodPost, monitoringsdk.InternalControlPath, bytes.NewReader(payload))
 	request.Header.Set("Authorization", "Bearer secret")
 	response := httptest.NewRecorder()
@@ -102,7 +102,7 @@ func TestTargetHTTPResolvesServiceAuthenticatedTraceDetail(t *testing.T) {
 		ContractVersion: contract.TraceDetailContractVersion, Owner: "evaluation", OwnerExecutionID: "evaluationattempt_" + strings.Repeat("a", 64),
 		ContentReference: "evaluation_attempt:" + strings.Repeat("b", 64), SpanKind: "evaluation", OperationKey: "evaluation.attempt", Attempt: &attempt,
 	}
-	payload, _ := json.Marshal(monitoringsdk.TraceDetailEnvelope{Request: detailRequest, Principal: contract.TraceDetailPrincipal{WorkspaceID: "workspace", SubjectID: "operator", RequestID: strings.Repeat("1", 32)}})
+	payload, _ := json.Marshal(monitoringsdk.TraceDetailEnvelope{Request: detailRequest, Principal: contract.TraceDetailPrincipal{TenantID: "tenant", SubjectID: "operator", RequestID: strings.Repeat("1", 32)}})
 	request := httptest.NewRequest(http.MethodPost, monitoringsdk.InternalTraceDetailPath, bytes.NewReader(payload))
 	request.Header.Set("Authorization", "Bearer secret")
 	response := httptest.NewRecorder()

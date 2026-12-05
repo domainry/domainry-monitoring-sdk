@@ -83,7 +83,7 @@ func TestClientResolvesTraceDetailWithoutForwardingBrowserCredential(t *testing.
 		ContractVersion: contract.TraceDetailContractVersion, Owner: "evaluation", OwnerExecutionID: "evaluationattempt_" + strings.Repeat("a", 64),
 		ContentReference: "evaluation_attempt:" + strings.Repeat("b", 64), SpanKind: "evaluation", OperationKey: "evaluation.attempt", Attempt: &attempt,
 	}
-	principal := contract.TraceDetailPrincipal{WorkspaceID: "workspace", SubjectID: "operator", RequestID: strings.Repeat("1", 32)}
+	principal := contract.TraceDetailPrincipal{TenantID: "tenant", SubjectID: "operator", RequestID: strings.Repeat("1", 32)}
 	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		if request.URL.Path != TraceDetailPath || request.Header.Get("Authorization") != "Bearer service-secret" || request.Header.Get("Cookie") != "" {
 			t.Fatalf("request path=%q headers=%v", request.URL.Path, request.Header)
@@ -113,7 +113,7 @@ func TestClientResolvesTraceDetailWithoutForwardingBrowserCredential(t *testing.
 
 func TestClientExecutesControlWithoutForwardingBrowserCredential(t *testing.T) {
 	controlRequest := contract.ControlRequest{ContractVersion: contract.ControlContractVersion, Owner: "report", Control: "report.retry_snapshot", ResourceType: "report", ResourceID: "sales", Reason: "Recover failed snapshot"}
-	principal := contract.ControlPrincipal{WorkspaceID: "workspace", SubjectID: "operator", RequestID: strings.Repeat("1", 32)}
+	principal := contract.ControlPrincipal{TenantID: "tenant", SubjectID: "operator", RequestID: strings.Repeat("1", 32)}
 	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		if request.URL.Path != ControlPath || request.Header.Get("Authorization") != "Bearer service-secret" || request.Header.Get("Cookie") != "" {
 			t.Fatalf("request path=%q headers=%v", request.URL.Path, request.Header)

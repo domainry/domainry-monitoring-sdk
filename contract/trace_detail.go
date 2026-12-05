@@ -70,7 +70,7 @@ func (request TraceDetailRequest) Validate() error {
 // exact Permission and data-scope checks. It deliberately contains no bearer
 // token, raw AccessBundle, or caller-supplied authorization assertion.
 type TraceDetailPrincipal struct {
-	WorkspaceID           string `json:"workspace_id"`
+	TenantID              string `json:"tenant_id"`
 	SubjectID             string `json:"subject_id"`
 	RoleKey               string `json:"role_key,omitempty"`
 	AuthorizationRevision string `json:"authorization_revision,omitempty"`
@@ -79,9 +79,9 @@ type TraceDetailPrincipal struct {
 
 func (principal TraceDetailPrincipal) Validate() error {
 	for name, value := range map[string]string{
-		"workspace_id": principal.WorkspaceID,
-		"subject_id":   principal.SubjectID,
-		"request_id":   principal.RequestID,
+		"tenant_id":  principal.TenantID,
+		"subject_id": principal.SubjectID,
+		"request_id": principal.RequestID,
 	} {
 		if !boundedTraceDetailText(value, 256) {
 			return fmt.Errorf("Monitoring trace detail principal %s is invalid", name)

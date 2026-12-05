@@ -57,7 +57,7 @@ func (request ControlRequest) Validate() error {
 // has checked monitoring.control.execute and the exact Owner permission with
 // DataScopeAll. Browser credentials are intentionally not serializable here.
 type ControlPrincipal struct {
-	WorkspaceID           string `json:"workspace_id"`
+	TenantID              string `json:"tenant_id"`
 	SubjectID             string `json:"subject_id"`
 	RoleKey               string `json:"role_key,omitempty"`
 	AuthorizationRevision string `json:"authorization_revision,omitempty"`
@@ -66,9 +66,9 @@ type ControlPrincipal struct {
 
 func (principal ControlPrincipal) Validate() error {
 	for name, value := range map[string]string{
-		"workspace_id": principal.WorkspaceID,
-		"subject_id":   principal.SubjectID,
-		"request_id":   principal.RequestID,
+		"tenant_id":  principal.TenantID,
+		"subject_id": principal.SubjectID,
+		"request_id": principal.RequestID,
 	} {
 		if !boundedControlText(value, 256) {
 			return fmt.Errorf("Monitoring control principal %s is invalid", name)

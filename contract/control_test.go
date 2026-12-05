@@ -13,7 +13,7 @@ func TestControlContractAcceptsBoundedCommandAndReceipt(t *testing.T) {
 		ContractVersion: ControlContractVersion, Owner: "report", Control: "report.retry_snapshot",
 		ResourceType: "report", ResourceID: "sales-summary", Reason: "Recover failed snapshot", Reference: "INC-42", ExpectedRevision: &revision,
 	}
-	principal := ControlPrincipal{WorkspaceID: "workspace-1", SubjectID: "operator-1", RoleKey: "operator", AuthorizationRevision: "revision-1", RequestID: strings.Repeat("a", 32)}
+	principal := ControlPrincipal{TenantID: "tenant-1", SubjectID: "operator-1", RoleKey: "operator", AuthorizationRevision: "revision-1", RequestID: strings.Repeat("a", 32)}
 	receipt := ControlReceipt{
 		ContractVersion: ControlContractVersion, Owner: request.Owner, Control: request.Control,
 		ResourceType: request.ResourceType, ResourceID: request.ResourceID, OperationID: "operation-1",

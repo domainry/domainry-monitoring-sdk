@@ -21,7 +21,7 @@ type Provider interface {
 
 // TraceDetailResolver is an optional source-owned port implemented only by an
 // Owner that can map a safe span selector back to its authoritative state.
-// It must enforce the supplied workspace boundary and return redacted,
+// It must enforce the supplied tenant boundary and return redacted,
 // bounded content. Monitoring never reads an Owner's private store directly.
 type TraceDetailResolver interface {
 	ResolveTraceDetail(context.Context, contract.TraceDetailRequest, contract.TraceDetailPrincipal) (contract.TraceDetail, error)

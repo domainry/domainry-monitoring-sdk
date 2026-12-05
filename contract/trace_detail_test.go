@@ -31,7 +31,7 @@ func TestTraceDetailContractAcceptsBoundedOwnerRedactedContent(t *testing.T) {
 	if err := request.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if err := (TraceDetailPrincipal{WorkspaceID: "workspace-1", SubjectID: "user-1", RequestID: strings.Repeat("a", 32)}).Validate(); err != nil {
+	if err := (TraceDetailPrincipal{TenantID: "tenant-1", SubjectID: "user-1", RequestID: strings.Repeat("a", 32)}).Validate(); err != nil {
 		t.Fatal(err)
 	}
 	if err := detail.ValidateFor(request); err != nil {
